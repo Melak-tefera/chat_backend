@@ -116,6 +116,6 @@ async def websoket_endpoint(websocket:WebSocket):
     try:
         while True:
             data= await websocket.receive_text()
-            await manager.broadcast(data)  
+            await manager.broadcast(data,  websocket)  
     except WebSocketDisconnect:
         manager.disconnect(websocket)
