@@ -1,3 +1,5 @@
+import json
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
@@ -82,24 +84,25 @@ html= '''
 
 class ConnectionManager:
     def __init__(self):
-        self.active_connection: list[WebSocket]=[]
-    async def connect(self, websocket: WebSocket):
+        self.active_connection: dict[str, WebSocket]={}
+    async def connect(self, id:str,websocket: WebSocket):
         await websocket.accept()
-        self.active_connection.append(websocket)
-    def disconnect(self, websocket: WebSocket):
-        self.active_connection.remove(websocket)
+        self.active_connection[id]=websocket
+    def disconnect(self, id:str,websocket: WebSocket | None = None):
+      if websocket is None or self.active_connection.get(id) is websocket:
+        self.active_connection.pop(id, None)
     
-    async def send_message(self, message:str, websocket:WebSocket):
-        await websocket.send_text(message)
-    
-    async def broadcast(self, message: str, sender: WebSocket | None = None):
-      for connection in list(self.active_connection):
-        if connection is sender:
-            continue
-        try:
-            await connection.send_text(message)
-        except Exception:
-            self.disconnect(connection)
+    async def send_message(self,targets:list[str] ,message:str):
+        for t in targets:
+          ws= self.active_connection.get(t)
+          if ws:
+            try:
+              await ws.send_text(message)
+            except Exception:
+              self.disconnect(t, ws)
+    async def broadcast(self, message:str):
+      await self.send_message(list(self.active_connection), message)
+   
         
 manager=ConnectionManager()
 
@@ -110,12 +113,19 @@ manager=ConnectionManager()
 async def home():
     return HTMLResponse(html)
 
-@app.websocket("/ws")
-async def websoket_endpoint(websocket:WebSocket):
-    await manager.connect(websocket)
+@app.websocket("/ws/{id}")
+async def websoket_endpoint(websocket:WebSocket, id:str):
+    await manager.connect(id,websocket)
     try:
         while True:
             data= await websocket.receive_text()
-            await manager.broadcast(data,  websocket)  
+            try:
+              payload=json.loads(data)
+              targets= payload["to"]
+              text= f"{id}: {payload["message"]}"
+              await manager.send_message(targets,text)
+            except (json.JSONDecodeError, KeyError):
+              await websocket.send_text("invalid format")
+              
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        manager.disconnect(id, websocket)
