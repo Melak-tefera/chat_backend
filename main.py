@@ -5,82 +5,95 @@ from fastapi.responses import HTMLResponse
 
 app= FastAPI()
 
-html= '''
+html = """
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WebSocket Client</title>
+  <title>WebSocket Chat</title>
   <style>
-    body { font-family: sans-serif; max-width: 600px; margin: 2rem auto; }
-    #status { font-weight: bold; }
-    #log { border: 1px solid #ccc; height: 250px; overflow-y: auto; padding: .5rem; margin: 1rem 0; }
-    #log div { margin: 2px 0; }
-    .sent { color: #0a58ca; }
-    .received { color: #198754; }
-    .system { color: #888; font-style: italic; }
-    input { width: 65%; padding: .4rem; }
-    button { padding: .4rem .8rem; }
+    body { font-family: sans-serif; max-width: 600px; margin: 30px auto; }
+    input, button { padding: 8px; margin: 4px 0; }
+    #messages { list-style: none; padding: 0; border: 1px solid #ccc;
+                height: 250px; overflow-y: auto; padding: 8px; }
+    #messages li { margin: 4px 0; }
+    #status { font-size: 14px; color: gray; }
   </style>
 </head>
 <body>
-  <h2>WebSocket Client</h2>
-  <p>Status: <span id="status">Disconnected</span></p>
+  <h2>WebSocket Chat</h2>
 
-  <input id="url" value="ws://localhost:8000/ws" style="width:70%">
-  <button id="connectBtn">Connect</button>
-  <button id="disconnectBtn" disabled>Disconnect</button>
+  <div>
+    <input id="myId" placeholder="Your id (e.g. alice)">
+    <button onclick="connectWS()">Connect</button>
+    <button onclick="disconnectWS()">Disconnect</button>
+    <div id="status">Not connected</div>
+  </div>
 
-  <div id="log"></div>
+  <div>
+    <input id="targets" placeholder="Send to (comma separated, e.g. bob,carol)">
+    <br>
+    <input id="message" placeholder="Message" style="width:70%">
+    <button onclick="sendMessage()">Send</button>
+  </div>
 
-  <form id="form">
-    <input id="message" placeholder="Type a message..." autocomplete="off" disabled>
-    <button id="sendBtn" disabled>Send</button>
-  </form>
+  <ul id="messages"></ul>
 
   <script>
     let ws = null;
-    const $ = id => document.getElementById(id);
 
-    function log(text, cls) {
-      const d = document.createElement("div");
-      d.className = cls;
-      d.textContent = text;
-      $("log").appendChild(d);
-      $("log").scrollTop = $("log").scrollHeight;
+    function addMessage(text) {
+      const li = document.createElement("li");
+      li.textContent = text;
+      const box = document.getElementById("messages");
+      box.appendChild(li);
+      box.scrollTop = box.scrollHeight;
     }
 
-    function setConnected(on) {
-      $("status").textContent = on ? "Connected" : "Disconnected";
-      $("connectBtn").disabled = on;
-      $("disconnectBtn").disabled = !on;
-      $("message").disabled = !on;
-      $("sendBtn").disabled = !on;
+    function setStatus(text) {
+      document.getElementById("status").textContent = text;
     }
 
-    $("connectBtn").onclick = () => {
-      ws = new WebSocket($("url").value);
-      ws.onopen = () => { setConnected(true); log("Connected", "system"); };
-      ws.onmessage = e => log("← " + e.data, "received");
-      ws.onerror = () => log("Error occurred", "system");
-      ws.onclose = () => { setConnected(false); log("Connection closed", "system"); };
-    };
+    function connectWS() {
+      const id = document.getElementById("myId").value.trim();
+      if (!id) { alert("Enter your id first"); return; }
+      if (ws) ws.close();
 
-    $("disconnectBtn").onclick = () => ws && ws.close();
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(id)}`);
 
-    $("form").onsubmit = e => {
-      e.preventDefault();
-      const msg = $("message").value.trim();
-      if (!msg || !ws || ws.readyState !== WebSocket.OPEN) return;
-      ws.send(msg);
-      log("→ " + msg, "sent");
-      $("message").value = "";
-    };
+      ws.onopen = () => setStatus("Connected as " + id);
+      ws.onmessage = (event) => addMessage(event.data);
+      ws.onclose = () => setStatus("Disconnected");
+      ws.onerror = () => setStatus("Connection error");
+    }
+
+    function disconnectWS() {
+      if (ws) ws.close();
+    }
+
+    function sendMessage() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        alert("Connect first");
+        return;
+      }
+      const to = document.getElementById("targets").value
+        .split(",").map(s => s.trim()).filter(Boolean);
+      const message = document.getElementById("message").value;
+      if (!to.length || !message) return;
+
+      ws.send(JSON.stringify({ to: to, message: message }));
+      addMessage("me → " + to.join(", ") + ": " + message);
+      document.getElementById("message").value = "";
+    }
+
+    document.getElementById("message").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendMessage();
+    });
   </script>
 </body>
 </html>
-'''
+"""
 
 class ConnectionManager:
     def __init__(self):
